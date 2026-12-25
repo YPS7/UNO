@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <meta name="theme-color" content="#0b0f17" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Uno" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="manifest" href="/manifest.json" />
+  <title>Uno — Personal AI Agent</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --panel: #131926;
+      --border: #253047;
+      --text: #e6edf7;
+      --muted: #8b9bb4;
+      --accent: #38bdf8;
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --bad: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg); color: var(--text); min-height: 100vh;
+    }
+    /* Ambient hanging Uno mascot anchored to the top-right corner */
+    .hanging-uno {
+      position: fixed; top: 0; right: 18px; width: 68px; z-index: 50;
+      display: flex; flex-direction: column; align-items: center;
+      cursor: pointer; transform-origin: top center;
+      animation: sway 4.5s ease-in-out infinite;
+      user-select: none;
+    }
+    @keyframes sway {
+      0%, 100% { transform: rotate(-2.5deg); }
+      50% { transform: rotate(2.5deg); }
+    }
+    .hanging-uno .thread { width: 2px; height: 28px; background: rgba(148,163,184,0.55); }
+    .hanging-uno svg { width: 52px; height: 52px; filter: drop-shadow(0 6px 14px rgba(0,0,0,0.45)); }
+    .hanging-uno .badge {
+      font-size: 10px; padding: 2px 6px; border-radius: 999px;
+      background: var(--panel); border: 1px solid var(--border); color: var(--muted);
+      margin-top: -2px; white-space: nowrap;
+    }
+
+    header {
+      padding: 14px 16px 12px 16px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      background: rgba(11,15,23,0.92); position: sticky; top: 0; z-index: 20;
+    }
+    /* Show the in-page hanging Uno ONLY on mobile/narrow PWA screens; laptop uses desktop/uno_widget.py! */
+    @media (min-width: 641px) {
+      .hanging-uno { display: none; }
+    }
+    @media (max-width: 640px) {
+      header { padding-right: 92px; }
+    }
+    .voice-banner {
+      display: none; margin: 10px 16px 0; padding: 8px 12px;
+      border-radius: 10px; background: rgba(251,191,36,0.12);
+      border: 1px solid rgba(251,191,36,0.4); color: #fde68a;
+      font-size: 12px; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    header h1 { font-size: 18px; margin: 0; display: flex; align-items: center; gap: 8px; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); display: inline-block; }
+    .status-line { font-size: 12px; color: var(--muted); }
+
+    nav {
+      display: flex; gap: 6px; padding: 8px 16px; border-bottom: 1px solid var(--border);
+      overflow-x: auto; background: var(--panel);
+    }
+    nav button {
+      background: transparent; color: var(--muted); border: 1px solid transparent;
+      padding: 6px 12px; border-radius: 8px; cursor: pointer; font-size: 13px; white-space: nowrap;
+    }
+    nav button.active { background: #1e293b; color: var(--text); border-color: var(--border); }
+
+    main { max-width: 900px; margin: 0 auto; padding: 14px 16px 96px; }
+    .tab { display: none; }
+    .tab.active { display: block; }
+
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+      padding: 12px; margin-bottom: 10px;
+    }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .between { justify-content: space-between; }
+    .pill {
+      font-size: 11px; padding: 2px 8px; border-radius: 999px;
+      border: 1px solid var(--border); color: var(--muted);
+    }
+    .pill.ok { color: var(--ok); border-color: rgba(52,211,153,0.4); }
+    .pill.warn { color: var(--warn); border-color: rgba(251,191,36,0.4); }
+    .pill.bad { color: var(--bad); border-color: rgba(248,113,113,0.4); }
+
+    .chat-log { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+    .msg { padding: 10px 12px; border-radius: 12px; max-width: 88%; white-space: pre-wrap; font-size: 14px; line-height: 1.45; }
+    .msg.user { align-self: flex-end; background: #1d4ed8; color: #fff; }
+    .msg.assistant { align-self: flex-start; background: var(--panel); border: 1px solid var(--border); }
+    .msg .fb { margin-top: 6px; display: flex; gap: 6px; }
+    .msg .fb button { font-size: 11px; padding: 2px 6px; border-radius: 6px; background: #0f172a; color: var(--muted); border: 1px solid var(--border); cursor: pointer; }
+
+    .composer {
+      position: fixed; bottom: 0; left: 0; right: 0; padding: 10px 14px;
+      background: rgba(11,15,23,0.96); border-top: 1px solid var(--border);
+      display: flex; gap: 8px; justify-content: center; z-index: 30;
+    }
+    .composer-inner { display: flex; gap: 8px; width: 100%; max-width: 900px; }
+    input, textarea {
+      flex: 1; background: #0f172a; color: var(--text); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 12px; font-size: 14px;
+    }
+    button.primary { background: var(--accent); color: #04101d; border: none; border-radius: 10px; padding: 10px 14px; font-weight: 600; cursor: pointer; }
+    button.ghost { background: #1e293b; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; cursor: pointer; font-size: 12px; }
+    button.danger { background: rgba(248,113,113,0.16); color: var(--bad); border: 1px solid rgba(248,113,113,0.4); border-radius: 8px; padding: 6px 10px; cursor: pointer; font-size: 12px; }
+    small { color: var(--muted); }
+  </style>
+</head>
+<body>
+  <!-- Original hanging top-right acro-companion mascot (mood reactive!) -->
+  <div class="hanging-uno" id="hangingUno" title="Click to wake Uno">
+    <div class="thread"></div>
+    <svg viewBox="0 0 64 64" aria-label="Uno companion">
+      <circle cx="32" cy="30" r="22" fill="#131926" stroke="#38bdf8" stroke-width="3" id="unoShell"/>
+      <!-- Upside-down hanging eyes vibe -->
+      <path d="M19 28 Q24 36 29 30" stroke="#38bdf8" stroke-width="3" fill="none" stroke-linecap="round" id="eyeL"/>
+      <path d="M35 30 Q40 36 45 28" stroke="#38bdf8" stroke-width="3" fill="none" stroke-linecap="round" id="eyeR"/>
+      <circle cx="32" cy="10" r="3.5" fill="#38bdf8" id="unoDot"/>
+    </svg>
+    <div class="badge" id="unoMoodBadge">IDLE</div>
+  </div>
+
+  <header>
+    <div>
+      <h1><span class="dot" id="hdrDot"></span> Uno</h1>
+      <div class="status-line" id="captionLine">Ready when you are</div>
+    </div>
+    <div class="row">
+      <button class="ghost" id="installBtn" style="display:none" onclick="installApp()">Install</button>
+      <button class="ghost" id="wakeToggleBtn" onclick="toggleHandsFree()">Wake: OFF</button>
+      <button class="ghost" onclick="endSession()">End Session</button>
+      <button class="danger" onclick="killAll()">Kill</button>
+    </div>
+  </header>
+
+  <div class="voice-banner" id="voiceBanner">
+    <span id="voiceBannerText">Voice commands require Chrome or Edge (this preview browser blocks mic speech).</span>
+    <button class="ghost" onclick="navigator.clipboard.writeText(location.href); this.textContent='Copied!'">Copy URL</button>
+  </div>
+
+  <nav>
+    <button class="active" data-tab="chat">Chat</button>
+    <button data-tab="jobs">Jobs <span id="jobCount"></span></button>
+    <button data-tab="approvals">Approvals <span id="aprCount"></span></button>
+    <button data-tab="memory">Memory & Sessions</button>
+    <button data-tab="connectors">Connectors</button>
+  </nav>
+
+  <main>
+    <section id="tab-chat" class="tab active">
+      <div class="row" style="margin-bottom:10px">
+        <button class="ghost" onclick="quickSend('Uno lets work')">Uno lets work</button>
+        <button class="ghost" onclick="quickSend('Uno go to sleep')">Sleep</button>
+        <button class="ghost" onclick="quickSend('Check my calendar, github, and unread emails')">Quick Bundle</button>
+        <button class="ghost" onclick="quickSend('What jobs are running right now?')">Status</button>
+      </div>
+      <div class="chat-log" id="chatLog"></div>
+    </section>
+
+    <section id="tab-jobs" class="tab">
+      <div id="jobsList"><small>No jobs yet.</small></div>
+    </section>
+
+    <section id="tab-approvals" class="tab">
+      <div id="approvalsList"><small>No pending approvals.</small></div>
+    </section>
+
+    <section id="tab-memory" class="tab">
+      <div class="card">
+        <div class="row">
+          <input id="memKey" placeholder="Key (e.g. preference)" style="max-width:170px" />
+          <input id="memContent" placeholder="Fact to remember..." />
+          <button class="primary" onclick="addMemory()">Pin</button>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <input id="memSearch" placeholder="Search memories or date (2026-12-24)" />
+          <button class="ghost" onclick="searchMemory()">Search</button>
+          <button class="danger" onclick="pruneMemory()">Prune Expired / >30d Logs</button>
+        </div>
+      </div>
+      <h3 style="font-size:14px;color:var(--muted)">Pinned Memories</h3>
+      <div id="memList"></div>
+      <h3 style="font-size:14px;color:var(--muted);margin-top:16px">Sessions (Compact Summaries)</h3>
+      <div id="sessionsList"></div>
+    </section>
+
+    <section id="tab-connectors" class="tab">
+      <div id="connectorsList"></div>
+      <div class="card">
+        <small>Credentials live strictly in <code>backend/.env</code> (never committed to GitHub). Leave <code>LLM_PROVIDER=mock</code> until you drop your API key at the end.</small>
+      </div>
+    </section>
+  </main>
+
+  <div class="composer">
+    <div class="composer-inner">
+      <input id="chatInput" placeholder="Talk to Uno… (say: Uno lets work)" onkeydown="if(event.key==='Enter')sendChat()" />
+      <button class="ghost" id="micBtn" onclick="startVoice()" title="Voice command">Mic</button>
+      <button class="primary" onclick="sendChat()">Send</button>
+    </div>
+  </div>
+
+  <script>
+    const MOOD_COLORS = {
+      IDLE: "#38bdf8", LISTENING: "#22d3ee", THINKING: "#a78bfa",
+      DISPATCHING: "#818cf8", MONITORING: "#34d399", HAPPY: "#4ade80",
+      ALERT: "#fbbf24", CONCERNED: "#f87171", SLEEPY: "#64748b", GAMING: "#f472b6"
+    };
+
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(()=>{});
+
+    document.querySelectorAll("nav button").forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll("nav button").forEach(b => b.classList.remove("active"));
+        document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+        if (btn.dataset.tab === "memory") loadMemory();
+        if (btn.dataset.tab === "jobs") refreshState();
+        if (btn.dataset.tab === "approvals") refreshState();
+        if (btn.dataset.tab === "connectors") refreshState();
+      };
+    });
+
+    document.getElementById("hangingUno").onclick = () => {
+      document.getElementById("chatInput").focus();
+      setMood("LISTENING", "Listening…");
+    };
+
+    function setMood(mood, caption) {
+      const c = MOOD_COLORS[mood] || "#38bdf8";
+      document.getElementById("unoMoodBadge").textContent = mood;
+      document.getElementById("unoShell").setAttribute("stroke", c);
+      document.getElementById("eyeL").setAttribute("stroke", c);
+      document.getElementById("eyeR").setAttribute("stroke", c);
+      document.getElementById("unoDot").setAttribute("fill", c);
+      document.getElementById("hdrDot").style.background = c;
+      if (caption) document.getElementById("captionLine").textContent = caption;
+    }
+
+    function appendMsg(role, text, msgId) {
+      const log = document.getElementById("chatLog");
+      const div = document.createElement("div");
+      div.className = "msg " + role;
+      div.textContent = text;
+      if (role === "assistant" && msgId) {
+        const fb = document.createElement("div");
+        fb.className = "fb";
+        fb.innerHTML = `<button onclick="sendFeedback('${msgId}','good')">Good</button><button onclick="sendFeedback('${msgId}','bad')">Fix</button>`;
+        div.appendChild(fb);
+      }
+      log.appendChild(div);
+      window.scrollTo(0, document.body.scrollHeight);
+    }
+
+    async function sendFeedback(id, fb) {
+      await fetch("/api/feedback", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({message_id: id, feedback: fb}) });
+    }
+
+    async function sendChat() {
+      const inp = document.getElementById("chatInput");
+      const text = inp.value.trim();
+      if (!text) return;
+      inp.value = "";
+      appendMsg("user", text);
+      const r = await fetch("/api/chat", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({text}) });
+      const data = await r.json();
+      appendMsg("assistant", data.reply, data.message_id);
+      if (data.companion) setMood(data.companion.mood, data.companion.caption);
+      refreshState();
+    }
+
+    function quickSend(t) { document.getElementById("chatInput").value = t; sendChat(); }
+
+    async function refreshState() {
+      const r = await fetch("/api/state");
+      const s = await r.json();
+      setMood(s.companion.mood, s.companion.caption);
+      document.getElementById("jobCount").textContent = s.companion.active_jobs ? `(${s.companion.active_jobs})` : "";
+      document.getElementById("aprCount").textContent = s.companion.pending_approvals ? `(${s.companion.pending_approvals})` : "";
+
+      const jl = document.getElementById("jobsList");
+      jl.innerHTML = s.jobs.length ? s.jobs.map(j => `
+        <div class="card">
+          <div class="row between">
+            <strong>${j.title}</strong>
+            <span class="pill ${j.status==='COMPLETED'?'ok':j.status==='FAILED'?'bad':'warn'}">${j.status} · ${j.tier}</span>
+          </div>
+          <small>${j.task_id} · attempts: ${j.attempts} ${j.summary ? '· ' + j.summary : ''}</small>
+          ${['QUEUED','RUNNING','WAITING_LOCK','WAITING_DEPS','WAITING_APPROVAL'].includes(j.status) ? `<div style="margin-top:6px"><button class="danger" onclick="cancelJob('${j.task_id}')">Cancel</button></div>`:''}
+        </div>`).join("") : "<small>No jobs yet.</small>";
+
+      const al = document.getElementById("approvalsList");
+      al.innerHTML = s.approvals.length ? s.approvals.map(a => `
+        <div class="card">
+          <div class="row between"><strong>${a.tool_name}</strong><span class="pill warn">${a.risk}</span></div>
+          <div><small>${a.reason}</small></div>
+          <div class="row" style="margin-top:8px">
+            <button class="primary" onclick="resolveApr('${a.id}', true)">Approve</button>
+            <button class="danger" onclick="resolveApr('${a.id}', false)">Deny</button>
+          </div>
+        </div>`).join("") : "<small>No pending approvals.</small>";
+
+      const cl = document.getElementById("connectorsList");
+      const c = s.connectors;
+      cl.innerHTML = ["llm_live","github","gmail","calendar"].map(k => `
+        <div class="card row between">
+          <strong>${k.toUpperCase()}</strong>
+          <span class="pill ${c[k]?'ok':'warn'}">${c[k]?'Connected':'Not Configured (.env)'}</span>
+        </div>`).join("");
+    }
+
+    async function cancelJob(tid) { await fetch("/api/jobs/cancel", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({task_id:tid})}); refreshState(); }
+    async function resolveApr(aid, approved) { await fetch("/api/approvals/resolve", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({approval_id:aid, approved})}); refreshState(); }
+    async function killAll() { await fetch("/api/kill", {method:"POST"}); refreshState(); }
+    async function endSession() {
+      const r = await fetch("/api/session/end", {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"});
+      const d = await r.json();
+      appendMsg("assistant", `Session closed & summarized: ${d.closed.summary}`);
+      loadMemory();
+    }
+
+    async function loadMemory() {
+      const [mr, sr] = await Promise.all([fetch("/api/memories"), fetch("/api/sessions")]);
+      const md = await mr.json(), sd = await sr.json();
+      document.getElementById("memList").innerHTML = (md.memories || []).map(m => `
+        <div class="card row between">
+          <div><strong>${m.mem_key}:</strong> ${m.content}</div>
+          <button class="danger" onclick="delMem('${m.id}')">Delete</button>
+        </div>`).join("") || "<small>No pinned memories.</small>";
+      document.getElementById("sessionsList").innerHTML = (sd.sessions || []).map(s => `
+        <div class="card">
+          <div class="row between">
+            <strong>${s.title} <small>[${s.started_at.slice(0,16).replace('T',' ')}]</small></strong>
+            <button class="danger" onclick="delSession('${s.id}')">Delete</button>
+          </div>
+          <small>${s.status} · ${s.summary || 'Active — summary saved when closed.'}</small>
+        </div>`).join("") || "<small>No sessions yet.</small>";
+    }
+
+    async function addMemory() {
+      const key = document.getElementById("memKey").value.trim() || "note";
+      const content = document.getElementById("memContent").value.trim();
+      if (!content) return;
+      await fetch("/api/memories", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({key, content})});
+      document.getElementById("memContent").value = "";
+      loadMemory();
+    }
+    async function searchMemory() {
+      const q = document.getElementById("memSearch").value.trim();
+      const isDate = /^\d{4}-\d{2}-\d{2}$/.test(q);
+      const r = await fetch(isDate ? `/api/memories?date=${q}` : `/api/memories?q=${encodeURIComponent(q)}`);
+      const d = await r.json();
+      document.getElementById("memList").innerHTML = (d.results || d.memories || []).map(m => `
+        <div class="card"><small>[${m.kind || 'mem'} · ${(m.ts||m.created_at||'').slice(0,16)}]</small><br/>${m.text || m.content}</div>`).join("") || "<small>No matches.</small>";
+    }
+    async function delMem(id) { await fetch(`/api/memories/${id}`, {method:"DELETE"}); loadMemory(); }
+    async function delSession(id) { await fetch(`/api/sessions/${id}`, {method:"DELETE"}); loadMemory(); }
+    async function pruneMemory() { await fetch("/api/memories/prune", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({older_than_days:30})}); loadMemory(); }
+
+    let deferredPrompt = null;
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      const btn = document.getElementById("installBtn");
+      if (btn) btn.style.display = "inline-block";
+    });
+    async function installApp() {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      await deferredPrompt.userChoice;
+      deferredPrompt = null;
+      document.getElementById("installBtn").style.display = "none";
+    }
+
+    let handsFreeOn = false;
+    let wakeRec = null;
+    let wakePausedForMic = false;
+    let micActive = false;
+
+    function normSpeech(t) {
+      return (t || "").toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim();
+    }
+
+    function isWakePhrase(norm) {
+      return (
+        norm.includes("uno lets work") ||
+        norm.includes("uno let us work") ||
+        norm.includes("you know lets work") ||
+        norm.includes("you know let us work") ||
+        norm.includes("uno wake up") ||
+        norm.includes("wake up uno") ||
+        norm === "hey uno" ||
+        norm === "you know" ||
+        norm === "uno" ||
+        norm === "wake up"
+      );
+    }
+
+    function isSleepPhrase(norm) {
+      return (
+        norm.includes("uno go to sleep") ||
+        norm.includes("you know go to sleep") ||
+        norm.includes("go to sleep") ||
+        norm.includes("uno sleep") ||
+        norm.includes("goodnight uno")
+      );
+    }
+
+    function showVoiceBanner(msg) {
+      const b = document.getElementById("voiceBanner");
+      const t = document.getElementById("voiceBannerText");
+      if (b && t) { t.textContent = msg; b.style.display = "flex"; }
+      document.getElementById("captionLine").textContent = msg;
+    }
+
+    function explainSpeechError(code) {
+      const map = {
+        "not-allowed": "Mic permission blocked — allow microphone in Chrome/Edge address bar.",
+        "service-not-allowed": "This preview browser blocks voice recognition — open http://127.0.0.1:8787 in Chrome or Edge.",
+        "audio-capture": "No microphone detected — check your laptop mic.",
+        "network": "Voice service unreachable in this browser — open http://127.0.0.1:8787 in Chrome or Edge.",
+        "no-speech": "Didn't hear anything — try speaking closer to the mic.",
+      };
+      return map[code] || `Mic error: ${code}`;
+    }
+
+    // Warn immediately if opened inside an embedded webview that lacks SpeechRecognition
+    if (!(window.SpeechRecognition || window.webkitSpeechRecognition)) {
+      showVoiceBanner("Voice commands aren't supported in this preview tab — open http://127.0.0.1:8787 in Chrome or Edge.");
+    }
+
+    function toggleHandsFree() {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {
+        showVoiceBanner("Voice unsupported here — open http://127.0.0.1:8787 in Chrome or Edge.");
+        return;
+      }
+      handsFreeOn = !handsFreeOn;
+      document.getElementById("wakeToggleBtn").textContent = handsFreeOn ? "Wake: ON" : "Wake: OFF";
+      if (handsFreeOn) {
+        document.getElementById("captionLine").textContent = "Hands-free active — say 'Uno lets work'";
+        startWakeLoop(SR);
+      } else {
+        if (wakeRec) { try { wakeRec.stop(); } catch {} wakeRec = null; }
+        document.getElementById("captionLine").textContent = "Hands-free paused";
+      }
+    }
+
+    function startWakeLoop(SR) {
+      if (!handsFreeOn || wakePausedForMic) return;
+      wakeRec = new SR();
+      wakeRec.lang = "en-US";
+      wakeRec.continuous = true;
+      wakeRec.interimResults = true;
+      wakeRec.onresult = (e) => {
+        const res = e.results[e.results.length - 1];
+        const latest = res[0].transcript.trim();
+        document.getElementById("captionLine").textContent = `Heard: "${latest.slice(-48)}"`;
+        if (!res.isFinal) return;
+        const norm = normSpeech(latest);
+        if (isWakePhrase(norm)) {
+          setMood("LISTENING", "Woke up! Listening…");
+          document.getElementById("chatInput").value = "Uno lets work";
+          sendChat();
+        } else if (isSleepPhrase(norm)) {
+          document.getElementById("chatInput").value = "Uno go to sleep";
+          sendChat();
+        }
+      };
+      wakeRec.onerror = (e) => {
+        if (e.error === "no-speech" || e.error === "aborted") return;
+        const msg = explainSpeechError(e.error);
+        if (e.error === "not-allowed" || e.error === "service-not-allowed" || e.error === "network") {
+          showVoiceBanner(msg);
+          handsFreeOn = false;
+          document.getElementById("wakeToggleBtn").textContent = "Wake: OFF";
+        } else {
+          document.getElementById("captionLine").textContent = msg;
+        }
+      };
+      wakeRec.onend = () => {
+        if (handsFreeOn && !wakePausedForMic) setTimeout(() => startWakeLoop(SR), 350);
+      };
+      try { wakeRec.start(); } catch (err) {
+        document.getElementById("captionLine").textContent = "Could not start mic: " + err.message;
+      }
+    }
+
+    function startVoice() {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {
+        document.getElementById("captionLine").textContent = "Voice unsupported here — open http://127.0.0.1:8787 in Chrome or Edge.";
+        return;
+      }
+      if (micActive) return;
+      micActive = true;
+      const micBtn = document.getElementById("micBtn");
+      micBtn.textContent = "Listening...";
+      // Pause hands-free loop so both recognizers don't fight over the mic!
+      if (wakeRec) { wakePausedForMic = true; try { wakeRec.stop(); } catch {} }
+
+      const rec = new SR();
+      rec.lang = "en-US";
+      rec.interimResults = true;
+      setMood("LISTENING", "Listening… speak now");
+      rec.onresult = (e) => {
+        const res = e.results[e.results.length - 1];
+        const transcript = res[0].transcript.trim();
+        document.getElementById("captionLine").textContent = `Heard: "${transcript.slice(-48)}"`;
+        document.getElementById("chatInput").value = transcript;
+        if (res.isFinal) {
+          const norm = normSpeech(transcript);
+          if (isWakePhrase(norm)) document.getElementById("chatInput").value = "Uno lets work";
+          if (isSleepPhrase(norm)) document.getElementById("chatInput").value = "Uno go to sleep";
+          sendChat();
+        }
+      };
+      rec.onerror = (e) => {
+        document.getElementById("captionLine").textContent = explainSpeechError(e.error);
+      };
+      rec.onend = () => {
+        micActive = false;
+        micBtn.textContent = "Mic";
+        if (wakePausedForMic) {
+          wakePausedForMic = false;
+          if (handsFreeOn) startWakeLoop(SR);
+        }
+      };
+      try { rec.start(); } catch (err) {
+        micActive = false;
+        micBtn.textContent = "Mic";
+        document.getElementById("captionLine").textContent = "Could not start mic: " + err.message;
+      }
+    }
+
+    // Live SSE stream from Uno backend
+    const es = new EventSource("/api/events");
+    es.onmessage = (ev) => {
+      try {
+        const data = JSON.parse(ev.data);
+        if (data.type === "companion.mood" || data.type === "snapshot") {
+          setMood(data.payload.mood, data.payload.caption);
+        } else if (data.type === "chat.briefing") {
+          appendMsg("assistant", data.payload.text);
+          refreshState();
+        } else if (data.type.startsWith("task.")) {
+          refreshState();
+        }
+      } catch {}
+    };
+
+    refreshState();
+  </script>
+</body>
+</html>
