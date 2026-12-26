@@ -167,6 +167,7 @@
         <button class="ghost" onclick="quickSend('Uno lets work')">Uno lets work</button>
         <button class="ghost" onclick="quickSend('Uno go to sleep')">Sleep</button>
         <button class="ghost" onclick="quickSend('Check my calendar, github, and unread emails')">Quick Bundle</button>
+        <button class="ghost" onclick="quickSend('Push the code')">Push Code</button>
         <button class="ghost" onclick="quickSend('What jobs are running right now?')">Status</button>
       </div>
       <div class="chat-log" id="chatLog"></div>
@@ -216,6 +217,11 @@
   </div>
 
   <script>
+    // Strict HTML escaper prevents XSS from malicious emails, GitHub issues, or memory strings
+    function esc(s) {
+      return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    }
+
     const MOOD_COLORS = {
       IDLE: "#38bdf8", LISTENING: "#22d3ee", THINKING: "#a78bfa",
       DISPATCHING: "#818cf8", MONITORING: "#34d399", HAPPY: "#4ade80",
@@ -298,21 +304,21 @@
       jl.innerHTML = s.jobs.length ? s.jobs.map(j => `
         <div class="card">
           <div class="row between">
-            <strong>${j.title}</strong>
-            <span class="pill ${j.status==='COMPLETED'?'ok':j.status==='FAILED'?'bad':'warn'}">${j.status} · ${j.tier}</span>
+            <strong>${esc(j.title)}</strong>
+            <span class="pill ${j.status==='COMPLETED'?'ok':j.status==='FAILED'?'bad':'warn'}">${esc(j.status)} · ${esc(j.tier)}</span>
           </div>
-          <small>${j.task_id} · attempts: ${j.attempts} ${j.summary ? '· ' + j.summary : ''}</small>
-          ${['QUEUED','RUNNING','WAITING_LOCK','WAITING_DEPS','WAITING_APPROVAL'].includes(j.status) ? `<div style="margin-top:6px"><button class="danger" onclick="cancelJob('${j.task_id}')">Cancel</button></div>`:''}
+          <small>${esc(j.task_id)} · attempts: ${esc(j.attempts)} ${j.summary ? '· ' + esc(j.summary) : ''}</small>
+          ${['QUEUED','RUNNING','WAITING_LOCK','WAITING_DEPS','WAITING_APPROVAL'].includes(j.status) ? `<div style="margin-top:6px"><button class="danger" onclick="cancelJob('${esc(j.task_id)}')">Cancel</button></div>`:''}
         </div>`).join("") : "<small>No jobs yet.</small>";
 
       const al = document.getElementById("approvalsList");
       al.innerHTML = s.approvals.length ? s.approvals.map(a => `
         <div class="card">
-          <div class="row between"><strong>${a.tool_name}</strong><span class="pill warn">${a.risk}</span></div>
-          <div><small>${a.reason}</small></div>
+          <div class="row between"><strong>${esc(a.tool_name)}</strong><span class="pill warn">${esc(a.risk)}</span></div>
+          <div><small>${esc(a.reason)}</small></div>
           <div class="row" style="margin-top:8px">
-            <button class="primary" onclick="resolveApr('${a.id}', true)">Approve</button>
-            <button class="danger" onclick="resolveApr('${a.id}', false)">Deny</button>
+            <button class="primary" onclick="resolveApr('${esc(a.id)}', true)">Approve</button>
+            <button class="danger" onclick="resolveApr('${esc(a.id)}', false)">Deny</button>
           </div>
         </div>`).join("") : "<small>No pending approvals.</small>";
 
@@ -340,16 +346,16 @@
       const md = await mr.json(), sd = await sr.json();
       document.getElementById("memList").innerHTML = (md.memories || []).map(m => `
         <div class="card row between">
-          <div><strong>${m.mem_key}:</strong> ${m.content}</div>
-          <button class="danger" onclick="delMem('${m.id}')">Delete</button>
+          <div><strong>${esc(m.mem_key)}:</strong> ${esc(m.content)}</div>
+          <button class="danger" onclick="delMem('${esc(m.id)}')">Delete</button>
         </div>`).join("") || "<small>No pinned memories.</small>";
       document.getElementById("sessionsList").innerHTML = (sd.sessions || []).map(s => `
         <div class="card">
           <div class="row between">
-            <strong>${s.title} <small>[${s.started_at.slice(0,16).replace('T',' ')}]</small></strong>
-            <button class="danger" onclick="delSession('${s.id}')">Delete</button>
+            <strong>${esc(s.title)} <small>[${esc(s.started_at.slice(0,16).replace('T',' '))}]</small></strong>
+            <button class="danger" onclick="delSession('${esc(s.id)}')">Delete</button>
           </div>
-          <small>${s.status} · ${s.summary || 'Active — summary saved when closed.'}</small>
+          <small>${esc(s.status)} · ${esc(s.summary || 'Active — summary saved when closed.')}</small>
         </div>`).join("") || "<small>No sessions yet.</small>";
     }
 
@@ -367,7 +373,7 @@
       const r = await fetch(isDate ? `/api/memories?date=${q}` : `/api/memories?q=${encodeURIComponent(q)}`);
       const d = await r.json();
       document.getElementById("memList").innerHTML = (d.results || d.memories || []).map(m => `
-        <div class="card"><small>[${m.kind || 'mem'} · ${(m.ts||m.created_at||'').slice(0,16)}]</small><br/>${m.text || m.content}</div>`).join("") || "<small>No matches.</small>";
+        <div class="card"><small>[${esc(m.kind || 'mem')} · ${esc((m.ts||m.created_at||'').slice(0,16))}]</small><br/>${esc(m.text || m.content)}</div>`).join("") || "<small>No matches.</small>";
     }
     async function delMem(id) { await fetch(`/api/memories/${id}`, {method:"DELETE"}); loadMemory(); }
     async function delSession(id) { await fetch(`/api/sessions/${id}`, {method:"DELETE"}); loadMemory(); }

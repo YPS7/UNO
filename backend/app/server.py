@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import mimetypes
+import secrets
 import threading
 import time
 from http import HTTPStatus
@@ -13,6 +14,8 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from app.config import Settings
+from app.harness.redactor import find_secrets
+from app.harness.security import detect_injection
 from app.orchestrator.uno import UnoSystem
 from app.providers.api import build_provider
 
@@ -66,16 +69,24 @@ def make_handler(host: UnoRuntimeHost, frontend_dir: Path):
             hdr = self.headers.get("Authorization", "")
             qs = parse_qs(urlparse(self.path).query)
             tok = hdr.replace("Bearer ", "").strip() or (qs.get("token", [""])[0])
-            return tok == settings.access_token
+            return secrets.compare_digest(tok, settings.access_token)
+
+        def _security_headers(self) -> None:
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
 
         def _json(self, payload: Any, code: int = 200) -> None:
             raw = json.dumps(payload).encode("utf-8")
             self.send_response(code)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(raw)))
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+            self._security_headers()
+            origin = self.headers.get("Origin", "")
+            if origin and (origin.startswith("http://127.0.0.1") or origin.startswith("http://localhost")):
+                self.send_header("Access-Control-Allow-Origin", origin)
+                self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+                self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
             self.end_headers()
             self.wfile.write(raw)
 
@@ -83,6 +94,8 @@ def make_handler(host: UnoRuntimeHost, frontend_dir: Path):
             length = int(self.headers.get("Content-Length", "0"))
             if length <= 0:
                 return {}
+            if length > 16384:
+                raise ValueError("Payload too large (max 16 KB)")
             return json.loads(self.rfile.read(length).decode("utf-8"))
 
         def _serve_static(self, rel_path: str) -> None:
@@ -100,6 +113,7 @@ def make_handler(host: UnoRuntimeHost, frontend_dir: Path):
             self.send_response(200)
             self.send_header("Content-Type", mime or "application/octet-stream")
             self.send_header("Content-Length", str(len(raw)))
+            self._security_headers()
             self.end_headers()
             self.wfile.write(raw)
 
@@ -211,7 +225,11 @@ def make_handler(host: UnoRuntimeHost, frontend_dir: Path):
             if path.startswith("/api/") and not self._authorized():
                 self._json({"error": "unauthorized"}, 401)
                 return
-            body = self._read_json()
+            try:
+                body = self._read_json()
+            except ValueError as exc:
+                self._json({"error": str(exc)}, 413)
+                return
 
             if path == "/api/chat":
                 text = str(body.get("text", "")).strip()
@@ -266,6 +284,13 @@ def make_handler(host: UnoRuntimeHost, frontend_dir: Path):
                 if not content:
                     self._json({"error": "content required"}, 400)
                     return
+                if find_secrets(content):
+                    self._json({"error": "Blocked: do not store raw API keys or passwords in long-term memory."}, 400)
+                    return
+                inj = detect_injection(content)
+                if inj:
+                    self._json({"error": f"Blocked potential memory-poisoning text ({inj})."}, 400)
+                    return
                 mem = uno.store.add_memory(
                     mem_key=key,
                     content=content,
@@ -314,6 +339,8 @@ def run_server(settings: Settings | None = None) -> None:
     host.start()
     server = ThreadingHTTPServer((s.host, s.port), make_handler(host, frontend_dir))
     print(f"\nUno running locally at: http://{s.host}:{s.port}")
+    if s.host == "0.0.0.0" and not s.access_token:
+        print("[SECURITY WARNING] UNO_HOST=0.0.0.0 with empty UNO_ACCESS_TOKEN! Set a token in backend/.env.")
     print(f"LLM Provider: {s.llm_provider} | Live Key Set: {host.uno.connector_status()['llm_live']}")
     print("Press Ctrl+C to stop.\n")
     try:

@@ -75,9 +75,11 @@ def classify_and_build_plan(
     light_calls: list[SubtaskCall] = []
     heavy_tasks: list[TaskSpec] = []
 
+    is_push_cmd = bool(re.search(r"\b(push (the |my )?code|push to github|commit and push|git push)\b", low))
+
     if re.search(r"\b(calendar|schedule|meeting|events?)\b", low):
         light_calls.append(SubtaskCall("calendar.read"))
-    if re.search(r"\b(github|repos?|pull requests?|prs?|issues?)\b", low):
+    if re.search(r"\b(github|repos?|pull requests?|prs?|issues?)\b", low) and not is_push_cmd:
         light_calls.append(SubtaskCall("github.read"))
     if re.search(r"\b(gmail|email|emails|mail|inbox|unread)\b", low) and not re.search(r"\b(send|reply)\b", low):
         light_calls.append(SubtaskCall("email.read", {"limit": 5}))
@@ -112,6 +114,22 @@ def classify_and_build_plan(
                 subtasks=[SubtaskCall("research.web", {"query": text})],
                 budget=TaskBudget(max_steps=8, timeout_sec=120, heartbeat_timeout_sec=45, max_attempts=2),
                 dedupe_key="research:" + re.sub(r"\W+", "_", low)[:40],
+                session_id=session_id,
+            )
+        )
+
+    if re.search(r"\b(push (the |my )?code|push to github|commit and push|git push)\b", low):
+        heavy_tasks.append(
+            TaskSpec(
+                title="Safe GitHub push (secret-scanned)",
+                tier=WorkerTier.T2,
+                worker_type="git_pusher",
+                prompt=text,
+                tool_allowlist=["git.push"],
+                subtasks=[SubtaskCall("git.push", {"commit_message": "chore: update Uno via agent harness"})],
+                locks=[LockRequest(key="git:repo", mode="exclusive")],
+                budget=TaskBudget(max_steps=3, timeout_sec=180, heartbeat_timeout_sec=60, max_attempts=1),
+                dedupe_key="git.push:main",
                 session_id=session_id,
             )
         )

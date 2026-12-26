@@ -14,6 +14,7 @@ from typing import Any
 
 from app.config import Settings
 from app.schemas import RiskLevel
+from app.tools.git_push import safe_stage_commit_push
 from app.tools.registry import ToolDef, ToolRegistry
 
 
@@ -170,6 +171,13 @@ def register_starter_tools(registry: ToolRegistry, settings: Settings) -> None:
         # Guarded by R3 ApprovalGate — never auto-retried, always explicit confirmation!
         return {"status": "dry_run_only", "target": args.get("target", "")}
 
+    async def git_push(args: dict[str, Any]) -> dict[str, Any]:
+        # Guarded by R2 ApprovalGate — selectively stages safe files, scans for secrets, NO force-push!
+        repo_root = Path(__file__).resolve().parent.parent.parent.parent
+        msg = str(args.get("commit_message", "chore: update Uno via agent harness"))
+        dry_run = bool(args.get("dry_run", False))
+        return await asyncio.to_thread(safe_stage_commit_push, repo_root, msg, "origin", "main", dry_run)
+
     registry.register(ToolDef("clock.read", RiskLevel.R0, "Read current UTC clock.", clock_read))
     registry.register(ToolDef("github.read", RiskLevel.R0, "List recent GitHub repos & open issues (PAT read-only).", github_read, untrusted_output=True))
     registry.register(ToolDef("email.read", RiskLevel.R0, "Read unread Gmail headers via IMAP (read-only PEEK).", email_read, untrusted_output=True))
@@ -178,4 +186,5 @@ def register_starter_tools(registry: ToolRegistry, settings: Settings) -> None:
     registry.register(ToolDef("research.web", RiskLevel.R0, "Perform research task (isolated untrusted T2 worker).", research_stub, untrusted_output=True))
     registry.register(ToolDef("notes.write", RiskLevel.R1, "Write a note/draft inside sandbox_workspace.", note_write))
     registry.register(ToolDef("email.send", RiskLevel.R2, "Send an email (REQUIRES APPROVAL).", email_send))
+    registry.register(ToolDef("git.push", RiskLevel.R2, "Selectively stage, secret-scan, commit & push safe repo files to GitHub (NO force-push, REQUIRES APPROVAL).", git_push))
     registry.register(ToolDef("server.cleanup", RiskLevel.R3, "Destructive server action (EXPLICIT APPROVAL, NO AUTO-RETRY).", server_cleanup))

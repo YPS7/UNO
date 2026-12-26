@@ -9,7 +9,9 @@ from typing import Any
 from app.config import Settings
 from app.harness.approvals import ApprovalGate
 from app.harness.event_bus import EventBus
+from app.harness.redactor import find_secrets
 from app.harness.scheduler import TaskScheduler
+from app.harness.security import sanitize_user_input
 from app.harness.store import UnoStore
 from app.harness.validator import PlanValidationError, PlanValidator
 from app.orchestrator.router import classify_and_build_plan
@@ -170,7 +172,29 @@ class UnoSystem:
     async def handle_user_message(self, text: str) -> dict[str, Any]:
         self.touch_activity()
         sid = self._session["id"]
-        user_msg = self.store.add_message(sid, "user", text)
+        clean_text, injection_flags = sanitize_user_input(text)
+        user_msg = self.store.add_message(sid, "user", clean_text)
+
+        if injection_flags:
+            await self.bus.emit(
+                JobEvent(
+                    type="security.injection_flagged",
+                    session_id=sid,
+                    payload={"flags": injection_flags},
+                )
+            )
+            # Hard block obvious secret-exfil / instruction-override attempts before reaching LLM or tools!
+            if "secret_exfil" in injection_flags or "override_instructions" in injection_flags or "fake_delimiter" in injection_flags:
+                reply = (
+                    f"Blocked by security guardrail ({', '.join(injection_flags)}). "
+                    "I never reveal secrets or override my harness rules."
+                )
+                await self._emit_mood(Mood.ALERT, "Guardrail blocked prompt")
+                asst = self.store.add_message(sid, "assistant", reply)
+                await self.bus.emit(JobEvent(type="chat.message", session_id=sid, payload=asst))
+                return {"mode": "security_blocked", "flags": injection_flags, "reply": reply, "message_id": asst["id"], "task_ids": []}
+
+        text = clean_text
 
         # Check explicit recall request by date or keyword (T0 memory read)
         low = text.lower()
