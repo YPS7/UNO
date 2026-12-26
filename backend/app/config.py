@@ -65,11 +65,14 @@ class Settings:
         _load_dotenv(env_file or (backend_dir / ".env"))
         sqlite_raw = os.getenv("SQLITE_PATH", str(backend_dir / "uno.db"))
         ws_raw = os.getenv("LOCAL_WORKSPACE_DIR", str(backend_dir / "sandbox_workspace"))
+        cloud_port = os.getenv("PORT", "")
+        default_host = "0.0.0.0" if cloud_port else "127.0.0.1"
+        resolved_port = int(cloud_port or os.getenv("UNO_PORT", "8787"))
         return cls(
             uno_name=os.getenv("UNO_NAME", "Uno"),
             wake_phrase=os.getenv("UNO_WAKE_PHRASE", "Uno lets work"),
-            host=os.getenv("UNO_HOST", "127.0.0.1"),
-            port=int(os.getenv("UNO_PORT", "8787")),
+            host=os.getenv("UNO_HOST", default_host),
+            port=resolved_port,
             access_token=os.getenv("UNO_ACCESS_TOKEN", ""),
             llm_provider=os.getenv("LLM_PROVIDER", "mock").lower(),
             llm_api_key=os.getenv("LLM_API_KEY", ""),

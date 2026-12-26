@@ -222,6 +222,27 @@
       return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
     }
 
+    // Optional passcode auth helper (used when UNO_ACCESS_TOKEN is set on Railway/Render/LAN)
+    function getToken() { return localStorage.getItem("uno_token") || ""; }
+    function promptToken() {
+      const t = window.prompt("Enter Uno Access Token (UNO_ACCESS_TOKEN):");
+      if (t !== null && t.trim()) {
+        localStorage.setItem("uno_token", t.trim());
+        location.reload();
+      }
+    }
+    async function apiFetch(url, opts = {}) {
+      const tok = getToken();
+      const headers = Object.assign({}, opts.headers || {});
+      if (tok) headers["Authorization"] = "Bearer " + tok;
+      const r = await fetch(url, Object.assign({}, opts, { headers }));
+      if (r.status === 401) {
+        promptToken();
+        throw new Error("Unauthorized — enter UNO_ACCESS_TOKEN");
+      }
+      return r;
+    }
+
     const MOOD_COLORS = {
       IDLE: "#38bdf8", LISTENING: "#22d3ee", THINKING: "#a78bfa",
       DISPATCHING: "#818cf8", MONITORING: "#34d399", HAPPY: "#4ade80",
@@ -275,7 +296,7 @@
     }
 
     async function sendFeedback(id, fb) {
-      await fetch("/api/feedback", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({message_id: id, feedback: fb}) });
+      await apiFetch("/api/feedback", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({message_id: id, feedback: fb}) });
     }
 
     async function sendChat() {
@@ -284,7 +305,7 @@
       if (!text) return;
       inp.value = "";
       appendMsg("user", text);
-      const r = await fetch("/api/chat", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({text}) });
+      const r = await apiFetch("/api/chat", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({text}) });
       const data = await r.json();
       appendMsg("assistant", data.reply, data.message_id);
       if (data.companion) setMood(data.companion.mood, data.companion.caption);
@@ -294,7 +315,7 @@
     function quickSend(t) { document.getElementById("chatInput").value = t; sendChat(); }
 
     async function refreshState() {
-      const r = await fetch("/api/state");
+      const r = await apiFetch("/api/state");
       const s = await r.json();
       setMood(s.companion.mood, s.companion.caption);
       document.getElementById("jobCount").textContent = s.companion.active_jobs ? `(${s.companion.active_jobs})` : "";
@@ -331,18 +352,18 @@
         </div>`).join("");
     }
 
-    async function cancelJob(tid) { await fetch("/api/jobs/cancel", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({task_id:tid})}); refreshState(); }
-    async function resolveApr(aid, approved) { await fetch("/api/approvals/resolve", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({approval_id:aid, approved})}); refreshState(); }
-    async function killAll() { await fetch("/api/kill", {method:"POST"}); refreshState(); }
+    async function cancelJob(tid) { await apiFetch("/api/jobs/cancel", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({task_id:tid})}); refreshState(); }
+    async function resolveApr(aid, approved) { await apiFetch("/api/approvals/resolve", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({approval_id:aid, approved})}); refreshState(); }
+    async function killAll() { await apiFetch("/api/kill", {method:"POST"}); refreshState(); }
     async function endSession() {
-      const r = await fetch("/api/session/end", {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"});
+      const r = await apiFetch("/api/session/end", {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"});
       const d = await r.json();
       appendMsg("assistant", `Session closed & summarized: ${d.closed.summary}`);
       loadMemory();
     }
 
     async function loadMemory() {
-      const [mr, sr] = await Promise.all([fetch("/api/memories"), fetch("/api/sessions")]);
+      const [mr, sr] = await Promise.all([apiFetch("/api/memories"), apiFetch("/api/sessions")]);
       const md = await mr.json(), sd = await sr.json();
       document.getElementById("memList").innerHTML = (md.memories || []).map(m => `
         <div class="card row between">
@@ -363,21 +384,21 @@
       const key = document.getElementById("memKey").value.trim() || "note";
       const content = document.getElementById("memContent").value.trim();
       if (!content) return;
-      await fetch("/api/memories", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({key, content})});
+      await apiFetch("/api/memories", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({key, content})});
       document.getElementById("memContent").value = "";
       loadMemory();
     }
     async function searchMemory() {
       const q = document.getElementById("memSearch").value.trim();
       const isDate = /^\d{4}-\d{2}-\d{2}$/.test(q);
-      const r = await fetch(isDate ? `/api/memories?date=${q}` : `/api/memories?q=${encodeURIComponent(q)}`);
+      const r = await apiFetch(isDate ? `/api/memories?date=${q}` : `/api/memories?q=${encodeURIComponent(q)}`);
       const d = await r.json();
       document.getElementById("memList").innerHTML = (d.results || d.memories || []).map(m => `
         <div class="card"><small>[${esc(m.kind || 'mem')} · ${esc((m.ts||m.created_at||'').slice(0,16))}]</small><br/>${esc(m.text || m.content)}</div>`).join("") || "<small>No matches.</small>";
     }
-    async function delMem(id) { await fetch(`/api/memories/${id}`, {method:"DELETE"}); loadMemory(); }
-    async function delSession(id) { await fetch(`/api/sessions/${id}`, {method:"DELETE"}); loadMemory(); }
-    async function pruneMemory() { await fetch("/api/memories/prune", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({older_than_days:30})}); loadMemory(); }
+    async function delMem(id) { await apiFetch(`/api/memories/${id}`, {method:"DELETE"}); loadMemory(); }
+    async function delSession(id) { await apiFetch(`/api/sessions/${id}`, {method:"DELETE"}); loadMemory(); }
+    async function pruneMemory() { await apiFetch("/api/memories/prune", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({older_than_days:30})}); loadMemory(); }
 
     let deferredPrompt = null;
     window.addEventListener("beforeinstallprompt", (e) => {
@@ -555,8 +576,9 @@
       }
     }
 
-    // Live SSE stream from Uno backend
-    const es = new EventSource("/api/events");
+    // Live SSE stream from Uno backend (passes token query param when UNO_ACCESS_TOKEN is set)
+    const sseTok = getToken();
+    const es = new EventSource(sseTok ? `/api/events?token=${encodeURIComponent(sseTok)}` : "/api/events");
     es.onmessage = (ev) => {
       try {
         const data = JSON.parse(ev.data);
